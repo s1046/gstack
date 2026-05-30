@@ -68,7 +68,17 @@ export function spawnTerminalAgent(opts: {
   }
   const script = opts.scriptPath || resolveTerminalAgentScript();
   if (!script || !fs.existsSync(script)) return null;
-  const proc = (Bun as any).spawn(['bun', 'run', script], {
+  // On Windows, `bun.exe` is a Console-subsystem binary — Windows allocates a
+  // console window for it even with stdio:ignore, causing a WindowsTerminal popup
+  // via COM (DcomLaunch). Use the already-running Node.js process instead:
+  // process.execPath is node.exe (server-node.mjs runs under Node on Windows),
+  // and bun-polyfill.cjs gives the agent the same Bun API surface.
+  const IS_WINDOWS = process.platform === 'win32';
+  const polyfillPath = path.resolve(__dirname, '..', 'dist', 'bun-polyfill.cjs');
+  const agentCmd: string[] = IS_WINDOWS && fs.existsSync(polyfillPath)
+    ? [process.execPath, '--require', polyfillPath, script]
+    : ['bun', 'run', script];
+  const proc = (Bun as any).spawn(agentCmd, {
     cwd: opts.cwd || process.cwd(),
     env: {
       ...process.env,
